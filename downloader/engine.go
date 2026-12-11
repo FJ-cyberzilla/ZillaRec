@@ -1,11 +1,12 @@
 package downloader
 
 import (
-        "bufio"
-        "context"
-        "encoding/json"
-        "fmt"
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode"
 )
 
 // --- Structs & Callbacks ---
@@ -154,7 +156,45 @@ func RunWithRetry(ctx context.Context, videoURL, formatSpec, cookiePath, outDir 
 	return nil, fmt.Errorf("failed after %d retries: %w", maxRetries, lastErr)
 }
 
+func validateRunArgs(videoURL, formatSpec, cookiePath, outDir string) error {
+	if strings.TrimSpace(videoURL) == "" {
+		return fmt.Errorf("invalid video URL: URL is required")
+	}
+	if strings.TrimSpace(videoURL) != videoURL {
+		return fmt.Errorf("invalid video URL")
+	}
+
+	parsedURL, err := url.ParseRequestURI(videoURL)
+	if err != nil || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") || parsedURL.Host == "" {
+		return fmt.Errorf("invalid video URL")
+	}
+
+	for name, value := range map[string]string{
+		"format":      formatSpec,
+		"cookie path": cookiePath,
+		"output dir":  outDir,
+	} {
+		if strings.ContainsRune(value, 0) {
+			return fmt.Errorf("invalid %s", name)
+		}
+		for _, r := range value {
+			if unicode.IsControl(r) {
+				return fmt.Errorf("invalid %s", name)
+			}
+		}
+	}
+	if strings.TrimSpace(outDir) == "" {
+		return fmt.Errorf("invalid output dir")
+	}
+
+	return nil
+}
+
 func Run(ctx context.Context, videoURL, formatSpec, cookiePath, outDir string, cb Callbacks) (*Result, error) {
+	if err := validateRunArgs(videoURL, formatSpec, cookiePath, outDir); err != nil {
+		return nil, err
+	}
+
 	if _, err := exec.LookPath("python3"); err != nil {
 		return nil, fmt.Errorf("python3 not found in PATH: %w", err)
 	}
@@ -170,10 +210,11 @@ func Run(ctx context.Context, videoURL, formatSpec, cookiePath, outDir string, c
 
 	before := collectMP4s(outDir)
 
-	args := []string{workerScript, videoURL, "--format", formatSpec, "--output-dir", outDir}
+	args := []string{workerScript, "--format", formatSpec, "--output-dir", outDir}
 	if cookiePath != "" {
 		args = append(args, "--cookies", cookiePath)
 	}
+	args = append(args, "--", videoURL)
 
 	cmd := exec.CommandContext(ctx, "python3", args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

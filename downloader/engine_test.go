@@ -7,6 +7,35 @@ import (
 	"time"
 )
 
+func TestValidateRunArgs(t *testing.T) {
+	tests := []struct {
+		name       string
+		videoURL   string
+		formatSpec string
+		cookiePath string
+		outDir     string
+		wantErr    bool
+	}{
+		{name: "valid", videoURL: "https://example.com/video", formatSpec: "best", outDir: "./downloads"},
+		{name: "missing URL", videoURL: "", formatSpec: "best", outDir: "./downloads", wantErr: true},
+		{name: "unsupported scheme", videoURL: "file:///tmp/video", formatSpec: "best", outDir: "./downloads", wantErr: true},
+		{name: "hostless URL", videoURL: "https:///video", formatSpec: "best", outDir: "./downloads", wantErr: true},
+		{name: "leading whitespace", videoURL: " https://example.com/video", formatSpec: "best", outDir: "./downloads", wantErr: true},
+		{name: "control in format", videoURL: "https://example.com/video", formatSpec: "best\n;command", outDir: "./downloads", wantErr: true},
+		{name: "control in cookie path", videoURL: "https://example.com/video", formatSpec: "best", cookiePath: "/tmp/cookies\x00.txt", outDir: "./downloads", wantErr: true},
+		{name: "empty output dir", videoURL: "https://example.com/video", formatSpec: "best", outDir: "  ", wantErr: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateRunArgs(tc.videoURL, tc.formatSpec, tc.cookiePath, tc.outDir)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("validateRunArgs() error = %v, wantErr %v", err, tc.wantErr)
+			}
+		})
+	}
+}
+
 func TestParseProgressTemplate(t *testing.T) {
 	tests := []struct {
 		input            string
